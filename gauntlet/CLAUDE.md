@@ -151,6 +151,7 @@ Spring JDBC и H2 (режим PostgreSQL). Пакеты, инварианты и
 |---|---|
 | Правила, пакеты, инварианты и HTTP API сервиса | `CLAUDE.md`, `README.md` |
 | Конфигурация, реляционная схема и события аудита | `docs/operations.md`, `src/main/resources/schema.sql` |
+| Кредитный баланс организации и смена тарифа внутри периода | `docs/requirements/credit-balance-and-plan-change.md` |
 
 ## Когда застрял
 - Эквивалентный мутант, оправданный CRAP > 8 или легитимная находка integrity — **остановись и опиши** (allowlist у человека).
