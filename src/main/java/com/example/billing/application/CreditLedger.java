@@ -18,7 +18,7 @@ import java.util.Optional;
 public class CreditLedger {
 
     private static final String ENTITY_ACCOUNT = "ACCOUNT";
-    private static final String INVOICE_REFERENCE = "invoiceId";
+    private static final String INVOICE_FIELD = "invoiceId";
 
     private final AccountRepository accounts;
     private final CreditEntryRepository entries;
@@ -49,31 +49,36 @@ public class CreditLedger {
     public CreditEntry grant(String accountId, CreditGrant grant) {
         CreditMovement movement = new CreditMovement(accountId, CreditEntryType.GRANT, grant.amount(),
                 Optional.empty(), grant.reason(), Optional.of(grant.idempotencyKey()));
-        return record(movement, "CREDITS_GRANTED", "");
+        return record(movement, "CREDITS_GRANTED");
     }
 
     public void applyToInvoice(Invoice invoice) {
         CreditMovement movement = new CreditMovement(invoice.accountId(), CreditEntryType.INVOICE_APPLIED,
-                invoice.creditApplied(), Optional.of(invoice.id()), "Applied to invoice " + invoice.id(), Optional.empty());
-        record(movement, "CREDITS_APPLIED", INVOICE_REFERENCE);
+                invoice.creditApplied(), invoiceReference(invoice), "Applied to invoice " + invoice.id(), Optional.empty());
+        record(movement, "CREDITS_APPLIED");
     }
 
     public void restoreFromInvoice(Invoice invoice) {
         CreditMovement movement = new CreditMovement(invoice.accountId(), CreditEntryType.INVOICE_VOID_RESTORED,
-                invoice.creditApplied(), Optional.of(invoice.id()), "Restored from voided invoice " + invoice.id(),
+                invoice.creditApplied(), invoiceReference(invoice), "Restored from voided invoice " + invoice.id(),
                 Optional.empty());
-        record(movement, "CREDITS_RESTORED", INVOICE_REFERENCE);
+        record(movement, "CREDITS_RESTORED");
     }
 
     public void earnFromPlanChange(String accountId, String planChangeId, String subscriptionId, Money amount) {
         CreditMovement movement = new CreditMovement(accountId, CreditEntryType.PLAN_CHANGE_CREDIT, amount,
-                Optional.of(planChangeId), "Proration credit for subscription " + subscriptionId, Optional.empty());
-        record(movement, "CREDITS_EARNED", "planChangeId");
+                Optional.of(new CreditReference("planChangeId", planChangeId)),
+                "Proration credit for subscription " + subscriptionId, Optional.empty());
+        record(movement, "CREDITS_EARNED");
     }
 
-    private CreditEntry record(CreditMovement movement, String eventType, String referenceLabel) {
+    private static Optional<CreditReference> invoiceReference(Invoice invoice) {
+        return Optional.of(new CreditReference(INVOICE_FIELD, invoice.id()));
+    }
+
+    private CreditEntry record(CreditMovement movement, String eventType) {
         CreditEntry entry = post(movement);
-        String reference = movement.referenceId().map(id -> referenceLabel + "=" + id + ",").orElse("");
+        String reference = movement.reference().map(ref -> ref.field() + "=" + ref.id() + ",").orElse("");
         audit.append(ENTITY_ACCOUNT, movement.accountId(), eventType,
                 reference + "amount=" + entry.amount() + ",balanceAfter=" + entry.balanceAfter());
         return entry;
@@ -83,7 +88,8 @@ public class CreditLedger {
         Money after = CreditPolicy.balanceAfter(balance(movement.accountId()), movement.type(), movement.amount());
         accounts.updateCreditBalance(movement.accountId(), after);
         CreditEntry entry = new CreditEntry(ids.nextId(), movement.accountId(), movement.type(), movement.amount(),
-                after, movement.referenceId(), movement.reason(), movement.idempotencyKey(), clock.instant());
+                after, movement.reference().map(CreditReference::id), movement.reason(), movement.idempotencyKey(),
+                clock.instant());
         entries.insert(entry);
         return entry;
     }

@@ -6,10 +6,14 @@ import java.util.Objects;
 
 /**
  * Monetary amount with fixed two-decimal precision and HALF_EVEN rounding.
+ *
+ * <p>Parsing refuses with ArithmeticException an amount wider than the 12 integer digits the store keeps
+ * (NUMERIC(14, 2)) before scaling it, so a short exponent such as {@code 1E+20000000} costs no CPU or memory.
  */
 public final class Money implements Comparable<Money> {
 
     private static final int SCALE = 2;
+    private static final int MAX_INTEGER_DIGITS = 12;
     public static final Money ZERO = new Money(BigDecimal.ZERO.setScale(SCALE, RoundingMode.HALF_EVEN));
 
     private final BigDecimal amount;
@@ -22,6 +26,9 @@ public final class Money implements Comparable<Money> {
         BigDecimal parsed = new BigDecimal(requireNonBlank(raw));
         if (parsed.stripTrailingZeros().scale() > SCALE) {
             throw new IllegalArgumentException("scale exceeds two decimals");
+        }
+        if (parsed.precision() - parsed.scale() > MAX_INTEGER_DIGITS) {
+            throw new ArithmeticException("amount exceeds " + MAX_INTEGER_DIGITS + " integer digits");
         }
         return ofDecimal(parsed);
     }

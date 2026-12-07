@@ -34,7 +34,7 @@ public class CreditController {
     ) {
         CreditGrantResult result = credits.grant(
                 new GrantCreditCommand(accountId, req.idempotencyKey(), req.amount(), req.reason()));
-        return IdempotentResponses.of(result.replayed(), CreditViewMapper.toEntryView(result.entry(), result.replayed()));
+        return IdempotentResponses.of(result, CreditViewMapper.toEntryView(result.entry(), result.replayed()));
     }
 
     @GetMapping

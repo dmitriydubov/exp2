@@ -40,7 +40,7 @@ public class PlanChangeService {
 
     public PlanChangeQuote quote(PlanChangeCommand cmd) {
         PlanChangeTarget target = PlanChangeInput.target(cmd);
-        Subscription subscription = findExisting(cmd.subscriptionId());
+        Subscription subscription = findByPathId(cmd.subscriptionId());
         Account account = accounts.getById(subscription.accountId());
         return evaluator.evaluate(subscription, account, target).quote();
     }
@@ -49,8 +49,8 @@ public class PlanChangeService {
     public PlanChangeResult apply(PlanChangeCommand cmd) {
         String key = PlanChangeInput.key(cmd);
         PlanChangeTarget target = PlanChangeInput.target(cmd);
-        Account account = accounts.lockById(findExisting(cmd.subscriptionId()).accountId());
-        Subscription subscription = findExisting(cmd.subscriptionId());
+        Account account = accounts.lockById(findByPathId(cmd.subscriptionId()).accountId());
+        Subscription subscription = findByPathId(cmd.subscriptionId());
         Optional<PlanChange> existing = changes.findByIdempotencyKey(subscription.id(), key);
         if (existing.isPresent()) {
             return PlanChangeReplay.verify(existing.get(), target);
@@ -59,10 +59,10 @@ public class PlanChangeService {
     }
 
     public List<PlanChange> history(String rawSubscriptionId) {
-        return changes.findByOwner(findExisting(rawSubscriptionId).id());
+        return changes.findByOwner(findByPathId(rawSubscriptionId).id());
     }
 
-    private Subscription findExisting(String rawId) {
+    private Subscription findByPathId(String rawId) {
         return InputValidator.asKey(rawId)
                 .flatMap(subscriptions::findById)
                 .orElseThrow(() -> BillingException.notFound(rawId));

@@ -9,8 +9,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Manages customer organizations, their billing suspension status and access to their locked rows.
  *
- * <p>Operations that change an organization's credit balance or its subscription lock the organization row first;
- * lookups by a path identifier that is not a service key answer NOT_FOUND for that identifier.
+ * <p>Credit grants, subscription creation, period closing, invoice voiding, plan changes, suspension and activation
+ * lock the organization row first; pause, resume and cancel change the subscription under its optimistic version
+ * without that lock.
  */
 public class AccountService {
 
@@ -51,11 +52,13 @@ public class AccountService {
         return accounts.lockById(id).orElseThrow(() -> BillingException.notFound(id));
     }
 
-    public Account findExisting(String rawId) {
+    /** Organization named by a path identifier of the credit endpoints: an id outside the key format is NOT_FOUND. */
+    public Account findByPathId(String rawId) {
         return InputValidator.asKey(rawId).flatMap(accounts::findById).orElseThrow(() -> BillingException.notFound(rawId));
     }
 
-    public Account lockExisting(String rawId) {
+    /** Like {@link #findByPathId}, and locks the organization row until the transaction ends. */
+    public Account lockByPathId(String rawId) {
         return InputValidator.asKey(rawId).flatMap(accounts::lockById).orElseThrow(() -> BillingException.notFound(rawId));
     }
 

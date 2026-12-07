@@ -19,7 +19,7 @@
 | `accounts` | `PRIMARY KEY (id)`, `UNIQUE (external_ref)`, `CHECK (credit_balance >= 0)` | Организации-клиенты, их статус (`ACTIVE`, `SUSPENDED`) и кредитный баланс `credit_balance` (по умолчанию `0`) |
 | `subscriptions` | `PRIMARY KEY (id)`, `FOREIGN KEY (account_id, plan_code)`, поле `version` | Подписки, границы текущего периода `[period_start, period_end)` и версия оптимистической блокировки |
 | `usage_records` | `PRIMARY KEY (id)`, `UNIQUE (subscription_id, idempotency_key)` | События потребления ресурсов с защитой от дублей |
-| `invoices` | `PRIMARY KEY (id)`, `FOREIGN KEY (subscription_id, account_id)`, `CHECK (total = subtotal - credit_applied)` | Выставленные счета (`RECURRING`, `OVERAGE`, `PRORATION`), списанный в них кредит `credit_applied` и статус (`OPEN`, `PAID`, `VOID`) |
+| `invoices` | `PRIMARY KEY (id)`, `FOREIGN KEY (subscription_id, account_id)`, `CHECK (credit_applied >= 0 AND total >= 0 AND total = subtotal - credit_applied)` | Выставленные счета (`RECURRING`, `OVERAGE`, `PRORATION`), списанный в них кредит `credit_applied` и статус (`OPEN`, `PAID`, `VOID`) |
 | `invoice_lines` | `PRIMARY KEY (id)`, `FOREIGN KEY (invoice_id) ON DELETE CASCADE` | Строки счёта в порядке `line_order` |
 | `credit_entries` | `PRIMARY KEY (id)`, `UNIQUE (seq)`, `FOREIGN KEY (account_id)`, `UNIQUE (account_id, idempotency_key)`, `CHECK (amount > 0 AND balance_after >= 0)` | Журнал движений кредитного баланса (`GRANT`, `INVOICE_APPLIED`, `INVOICE_VOID_RESTORED`, `PLAN_CHANGE_CREDIT`); ключ идемпотентности есть только у `GRANT`, порядок — по `seq`; `reason` — `VARCHAR(400)`, чтобы вместить 200 символов вне BMP |
 | `plan_changes` | `PRIMARY KEY (id)`, `UNIQUE (seq)`, `FOREIGN KEY (subscription_id)`, `FOREIGN KEY (proration_invoice_id)`, `UNIQUE (subscription_id, idempotency_key)` | Применённые смены тарифа и мест с полным результатом перерасчёта; порядок — по `seq` |
@@ -48,9 +48,10 @@
 
 ## Блокировки и транзакции
 
-Каждая операция, меняющая кредитный баланс или подписку, идёт одной транзакцией и первой блокирует строку организации
-(`SELECT … FOR UPDATE`), затем перечитывает подписку или блокирует строку счёта; порядок блокировок везде один:
-организация → подписка → счёт. Параллельные начисления, зачёты, возвраты и смены одной организации выполняются по
+Начисление кредита, создание подписки, закрытие периода, аннулирование счёта, смена тарифа, приостановка и активация
+организации идут каждая одной транзакцией и первыми блокируют строку организации (`SELECT … FOR UPDATE`), затем
+перечитывают подписку или блокируют строку счёта; порядок блокировок везде один: организация → подписка → счёт. Оплата
+блокирует только строку счёта. Параллельные начисления, зачёты, возвраты и смены одной организации выполняются по
 очереди, поэтому записи журналов `credit_entries` и `plan_changes` по `seq` идут в порядке совершения. Пауза,
 возобновление и отмена подписки организацию не блокируют: проигравший гонку версии подписки получает
 `409 CONCURRENT_MODIFICATION`, транзакция откатывается целиком. Тайм-аут ожидания блокировки — значение H2 по умолчанию

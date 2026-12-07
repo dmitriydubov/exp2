@@ -11,7 +11,7 @@ record CreditMovement(
         String accountId,
         CreditEntryType type,
         Money amount,
-        Optional<String> referenceId,
+        Optional<CreditReference> reference,
         String reason,
         Optional<String> idempotencyKey
 ) {

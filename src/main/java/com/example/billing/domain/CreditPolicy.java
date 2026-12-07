@@ -18,8 +18,11 @@ public final class CreditPolicy {
         return amount.isPositive() ? amount : Money.ZERO;
     }
 
-    /** Balance after a movement: credit applied to an invoice lowers it, every other movement raises it. */
+    /** Balance after a movement: credit applied to an invoice lowers it, every other kind of movement raises it. */
     public static Money balanceAfter(Money balance, CreditEntryType type, Money amount) {
-        return type == CreditEntryType.INVOICE_APPLIED ? balance.subtract(amount) : balance.add(amount);
+        return switch (type) {
+            case INVOICE_APPLIED -> balance.subtract(amount);
+            case GRANT, PLAN_CHANGE_CREDIT, INVOICE_VOID_RESTORED -> balance.add(amount);
+        };
     }
 }

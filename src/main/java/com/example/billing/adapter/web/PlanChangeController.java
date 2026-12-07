@@ -42,7 +42,7 @@ public class PlanChangeController {
             @RequestBody PlanChangeRequest req
     ) {
         PlanChangeResult result = changes.apply(command(subscriptionId, req));
-        return IdempotentResponses.of(result.replayed(), PlanChangeViewMapper.toChangeView(result.change(), result.replayed()));
+        return IdempotentResponses.of(result, PlanChangeViewMapper.toChangeView(result.change(), result.replayed()));
     }
 
     @GetMapping("/plan-changes")

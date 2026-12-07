@@ -29,6 +29,16 @@ class MoneyTest {
     }
 
     @Test
+    void refusesAmountsWiderThanTheStoredTwelveIntegerDigitsBeforeScaling() {
+        assertEquals("999999999999.99", Money.parse("999999999999.99").toString());
+        assertEquals("100000000000.00", Money.parse("1E+11").toString());
+        assertThrows(ArithmeticException.class, () -> Money.parse("1000000000000"));
+        assertThrows(ArithmeticException.class, () -> Money.parse("1E+12"));
+        assertThrows(ArithmeticException.class, () -> Money.parse("1E+20000000"));
+        assertThrows(IllegalArgumentException.class, () -> Money.parse("1E-20000000"));
+    }
+
+    @Test
     void roundsHalfEvenAndSupportsArithmetic() {
         assertEquals("10.02", Money.ofDecimal(new BigDecimal("10.025")).toString());
         assertEquals("10.04", Money.ofDecimal(new BigDecimal("10.035")).toString());

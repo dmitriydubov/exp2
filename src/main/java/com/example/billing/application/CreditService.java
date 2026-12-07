@@ -28,7 +28,7 @@ public class CreditService {
     @Transactional
     public CreditGrantResult grant(GrantCreditCommand cmd) {
         CreditGrant grant = CreditInput.grant(cmd);
-        Account account = accounts.lockExisting(cmd.accountId());
+        Account account = accounts.lockByPathId(cmd.accountId());
         Optional<CreditEntry> existing = entries.findByIdempotencyKey(account.id(), grant.idempotencyKey());
         if (existing.isPresent()) {
             return replay(existing.get(), grant);
@@ -40,13 +40,12 @@ public class CreditService {
     }
 
     public List<CreditEntry> history(String rawAccountId) {
-        return entries.findByOwner(accounts.findExisting(rawAccountId).id());
+        return entries.findByOwner(accounts.findByPathId(rawAccountId).id());
     }
 
     private static CreditGrantResult replay(CreditEntry stored, CreditGrant grant) {
-        List<Object> saved = List.of(stored.amount(), stored.reason());
-        List<Object> incoming = List.of(grant.amount(), grant.reason());
-        if (!saved.equals(incoming)) {
+        GrantTerms saved = new GrantTerms(stored.amount(), stored.reason());
+        if (!saved.equals(new GrantTerms(grant.amount(), grant.reason()))) {
             throw BillingException.conflict("IDEMPOTENCY_CONFLICT", grant.idempotencyKey());
         }
         return new CreditGrantResult(stored, true);

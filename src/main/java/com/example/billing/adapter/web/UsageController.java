@@ -41,7 +41,7 @@ public class UsageController {
                 req.recordedAt()
         );
         UsageWriteResult result = usage.record(cmd);
-        return IdempotentResponses.of(result.replayed(), ViewMapper.toUsageView(result.record(), result.replayed()));
+        return IdempotentResponses.of(result, ViewMapper.toUsageView(result.record(), result.replayed()));
     }
 
     @GetMapping("/usage")

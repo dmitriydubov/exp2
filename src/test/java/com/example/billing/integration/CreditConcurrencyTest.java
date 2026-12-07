@@ -17,6 +17,7 @@ import com.example.billing.application.SubscriptionService;
 import com.example.billing.domain.Account;
 import com.example.billing.domain.CreditEntry;
 import com.example.billing.domain.CreditEntryType;
+import com.example.billing.domain.CreditPolicy;
 import com.example.billing.domain.Invoice;
 import com.example.billing.domain.Money;
 import com.example.billing.integration.Concurrently.Outcome;
@@ -186,9 +187,7 @@ class CreditConcurrencyTest {
     private void assertJournalAddsUp(List<CreditEntry> journal, Account account) {
         Money running = Money.ZERO;
         for (CreditEntry entry : journal) {
-            running = entry.type() == CreditEntryType.INVOICE_APPLIED
-                    ? running.subtract(entry.amount())
-                    : running.add(entry.amount());
+            running = CreditPolicy.balanceAfter(running, entry.type(), entry.amount());
             assertEquals(running, entry.balanceAfter());
             assertFalse(running.isNegative());
         }

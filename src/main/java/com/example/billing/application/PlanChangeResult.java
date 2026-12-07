@@ -5,5 +5,5 @@ import com.example.billing.domain.PlanChange;
 public record PlanChangeResult(
         PlanChange change,
         boolean replayed
-) {
+) implements IdempotentResult {
 }

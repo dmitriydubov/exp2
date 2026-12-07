@@ -1,5 +1,6 @@
 package com.example.billing.adapter.web;
 
+import com.example.billing.application.IdempotentResult;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -11,7 +12,7 @@ final class IdempotentResponses {
     private IdempotentResponses() {
     }
 
-    static <T> ResponseEntity<T> of(boolean replayed, T body) {
-        return ResponseEntity.status(replayed ? HttpStatus.OK : HttpStatus.CREATED).body(body);
+    static <T> ResponseEntity<T> of(IdempotentResult result, T body) {
+        return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED).body(body);
     }
 }
