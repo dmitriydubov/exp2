@@ -2,11 +2,15 @@ package com.example.billing.application;
 
 import com.example.billing.domain.Account;
 import com.example.billing.domain.AccountStatus;
+import com.example.billing.domain.Money;
 import java.time.Clock;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Manages customer organizations and their billing suspension status.
+ * Manages customer organizations, their billing suspension status and access to their locked rows.
+ *
+ * <p>Operations that change an organization's credit balance or its subscription lock the organization row first;
+ * lookups by a path identifier that is not a service key answer NOT_FOUND for that identifier.
  */
 public class AccountService {
 
@@ -28,7 +32,7 @@ public class AccountService {
     public Account create(CreateAccountCommand cmd) {
         String externalRef = InputValidator.requireExternalRef(cmd.externalRef(), "externalRef");
         String name = InputValidator.requireText(cmd.name(), "name");
-        Account account = new Account(ids.nextId(), externalRef, name, AccountStatus.ACTIVE, clock.instant());
+        Account account = new Account(ids.nextId(), externalRef, name, AccountStatus.ACTIVE, Money.ZERO, clock.instant());
         if (!accounts.insertIfAbsent(account)) {
             throw BillingException.conflict("DUPLICATE_EXTERNAL_REF", externalRef);
         }
@@ -39,6 +43,20 @@ public class AccountService {
     public Account getById(String rawId) {
         String id = InputValidator.requireKey(rawId, "accountId");
         return accounts.findById(id).orElseThrow(() -> BillingException.notFound(id));
+    }
+
+    /** Validates the identifier like {@link #getById} and locks the organization row until the transaction ends. */
+    public Account lockById(String rawId) {
+        String id = InputValidator.requireKey(rawId, "accountId");
+        return accounts.lockById(id).orElseThrow(() -> BillingException.notFound(id));
+    }
+
+    public Account findExisting(String rawId) {
+        return InputValidator.asKey(rawId).flatMap(accounts::findById).orElseThrow(() -> BillingException.notFound(rawId));
+    }
+
+    public Account lockExisting(String rawId) {
+        return InputValidator.asKey(rawId).flatMap(accounts::lockById).orElseThrow(() -> BillingException.notFound(rawId));
     }
 
     @Transactional
@@ -52,12 +70,13 @@ public class AccountService {
     }
 
     private Account transitionStatus(String rawId, AccountStatus target, String eventType) {
-        Account current = getById(rawId);
+        Account current = lockById(rawId);
         if (current.status() == target) {
             return current;
         }
         accounts.updateStatus(current.id(), target);
         audit.append(ENTITY_ACCOUNT, current.id(), eventType, "status=" + target.name());
-        return new Account(current.id(), current.externalRef(), current.name(), target, current.createdAt());
+        return new Account(current.id(), current.externalRef(), current.name(), target, current.creditBalance(),
+                current.createdAt());
     }
 }

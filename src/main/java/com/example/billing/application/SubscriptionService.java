@@ -15,16 +15,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Manages subscription creation and pause, resume, and cancel transitions.
+ *
+ * <p>Creation locks the organization row before it checks for another subscription and issues the first RECURRING
+ * invoice, which spends the organization's credit balance.
  */
 public class SubscriptionService {
 
     private static final String ENTITY_SUBSCRIPTION = "SUBSCRIPTION";
-    private static final String ENTITY_INVOICE = "INVOICE";
 
     private final SubscriptionRepository subscriptions;
     private final AccountService accounts;
     private final PlanService plans;
-    private final InvoiceRepository invoices;
+    private final InvoiceIssuer issuer;
     private final AuditService audit;
     private final IdGenerator ids;
     private final Clock clock;
@@ -33,7 +35,7 @@ public class SubscriptionService {
             SubscriptionRepository subscriptions,
             AccountService accounts,
             PlanService plans,
-            InvoiceRepository invoices,
+            InvoiceIssuer issuer,
             AuditService audit,
             IdGenerator ids,
             Clock clock
@@ -41,7 +43,7 @@ public class SubscriptionService {
         this.subscriptions = subscriptions;
         this.accounts = accounts;
         this.plans = plans;
-        this.invoices = invoices;
+        this.issuer = issuer;
         this.audit = audit;
         this.ids = ids;
         this.clock = clock;
@@ -56,11 +58,9 @@ public class SubscriptionService {
         ensureNoActiveSubscription(account.id());
         Subscription subscription = buildNewSubscription(account.id(), plan, seats, startDate);
         subscriptions.insert(subscription);
-        Invoice initial = InvoiceCalculator.recurringInvoice(
-                new InvoiceDraft(ids.nextId(), subscription, subscription.createdAt()), plan);
-        invoices.insert(initial);
+        Invoice initial = issuer.issue(InvoiceCalculator.recurringInvoice(
+                new InvoiceDraft(ids.nextId(), subscription, subscription.createdAt()), plan));
         audit.append(ENTITY_SUBSCRIPTION, subscription.id(), "SUBSCRIPTION_CREATED", "plan=" + plan.code() + ",seats=" + seats);
-        audit.append(ENTITY_INVOICE, initial.id(), "INVOICE_ISSUED", "kind=RECURRING,total=" + initial.total());
         return new SubscriptionCreationResult(subscription, initial);
     }
 
@@ -97,7 +97,7 @@ public class SubscriptionService {
     }
 
     private Account requireActiveAccount(String rawAccountId) {
-        Account account = accounts.getById(rawAccountId);
+        Account account = accounts.lockById(rawAccountId);
         if (account.status() != AccountStatus.ACTIVE) {
             throw BillingException.unprocessable("ACCOUNT_SUSPENDED", account.id());
         }

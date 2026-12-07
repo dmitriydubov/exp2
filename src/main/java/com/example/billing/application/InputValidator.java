@@ -1,6 +1,7 @@
 package com.example.billing.application;
 
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -35,6 +36,24 @@ public final class InputValidator {
 
     public static String requireText(String raw, String field) {
         return requireBounded(raw, MAX_TEXT_LENGTH, field);
+    }
+
+    /** Trimmed text of at most 200 characters counted as Unicode code points, so a character outside BMP counts once. */
+    public static String requireCodePointText(String raw, String field) {
+        String trimmed = trimRequired(raw, field);
+        if (trimmed.codePointCount(0, trimmed.length()) > MAX_TEXT_LENGTH) {
+            throw BillingException.invalid(field);
+        }
+        return trimmed;
+    }
+
+    /** The trimmed value when it has the format of a service key, otherwise empty. */
+    public static Optional<String> asKey(String raw) {
+        return Optional.ofNullable(raw).map(String::trim).filter(InputValidator::isKey);
+    }
+
+    private static boolean isKey(String trimmed) {
+        return trimmed.length() <= MAX_CODE_LENGTH && KEY_PATTERN.matcher(trimmed).matches();
     }
 
     public static <E extends Enum<E>> E requireEnum(String raw, Class<E> enumType, String field) {

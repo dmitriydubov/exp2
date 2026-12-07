@@ -5,6 +5,7 @@ import com.example.billing.application.AccountService;
 import com.example.billing.application.AuditEventRepository;
 import com.example.billing.application.AuditService;
 import com.example.billing.application.IdGenerator;
+import com.example.billing.application.InvoiceIssuer;
 import com.example.billing.application.InvoiceRepository;
 import com.example.billing.application.InvoiceService;
 import com.example.billing.application.PlanRepository;
@@ -25,23 +26,26 @@ public class ServiceConfiguration {
 
     private final SubscriptionRepository subscriptions;
     private final InvoiceRepository invoices;
+    private final AuditEventRepository auditEvents;
     private final IdGenerator ids;
     private final Clock clock;
 
     public ServiceConfiguration(
             SubscriptionRepository subscriptions,
             InvoiceRepository invoices,
+            AuditEventRepository auditEvents,
             IdGenerator ids,
             Clock clock
     ) {
         this.subscriptions = subscriptions;
         this.invoices = invoices;
+        this.auditEvents = auditEvents;
         this.ids = ids;
         this.clock = clock;
     }
 
     @Bean
-    public AuditService auditService(AuditEventRepository auditEvents) {
+    public AuditService auditService() {
         return new AuditService(auditEvents, ids, clock);
     }
 
@@ -59,13 +63,14 @@ public class ServiceConfiguration {
     public SubscriptionService subscriptionService(
             AccountService accountService,
             PlanService planService,
+            InvoiceIssuer issuer,
             AuditService auditService
     ) {
         return new SubscriptionService(
                 subscriptions,
                 accountService,
                 planService,
-                invoices,
+                issuer,
                 auditService,
                 ids,
                 clock
@@ -86,7 +91,7 @@ public class ServiceConfiguration {
             AccountService accountService,
             PlanService planService,
             UsageService usageService,
-            AuditService auditService
+            InvoiceIssuer issuer
     ) {
         return new InvoiceService(
                 invoices,
@@ -94,7 +99,8 @@ public class ServiceConfiguration {
                 accountService,
                 planService,
                 usageService,
-                auditService,
+                issuer,
+                auditService(),
                 ids,
                 clock
         );
