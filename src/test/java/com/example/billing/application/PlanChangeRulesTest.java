@@ -131,4 +131,34 @@ class PlanChangeRulesTest {
         bed.paid();
         assertEquals("PRO_M", bed.apply("chg-1", "PRO_M", 4, MOMENT).change().quote().toPlanCode());
     }
+
+    @Test
+    void refusesDatesBeforeTheEffectiveDateOfTheLastAppliedChange() {
+        bed.paid();
+        bed.grant("1000.00");
+        bed.apply("chg-1", "PRO_M", 4, "2027-03-25T10:00:00Z");
+        String balance = bed.balance();
+
+        assertRefused("CHANGE_OUTSIDE_PERIOD", "2027-03-24", () -> bed.quote("BASIC_M", 2, "2027-03-24T23:59:59Z"));
+        assertRefused("CHANGE_OUTSIDE_PERIOD", "2027-03-24", () -> bed.apply("chg-2", "BASIC_M", 2, "2027-03-24T10:00:00Z"));
+        assertEquals(balance, bed.balance());
+        assertEquals(1, bed.fx.planChangeService.history(bed.subscription.id()).size());
+
+        assertEquals(LocalDate.of(2027, 3, 25), bed.quote("BASIC_M", 2, "2027-03-25T00:00:00Z").effectiveDate());
+        assertEquals("BASIC_M", bed.apply("chg-2", "BASIC_M", 2, "2027-03-25T10:00:00Z").change().quote().toPlanCode());
+    }
+
+    @Test
+    void changesOfAnEarlierPeriodDoNotNarrowTheCurrentWindow() {
+        bed.paid();
+        bed.grant("1000.00");
+        bed.apply("chg-1", "PRO_M", 4, "2027-03-25T10:00:00Z");
+        bed.fx.setNow(Instant.parse("2027-04-01T00:00:00Z"));
+        bed.fx.invoiceService.closePeriod(bed.subscription.id());
+        bed.fx.invoiceService.listByAccount(bed.account.id()).stream()
+                .filter(invoice -> invoice.status().name().equals("OPEN"))
+                .forEach(invoice -> bed.fx.invoiceService.pay(invoice.id()));
+
+        assertEquals(30L, bed.quote("BASIC_M", 2, "2027-04-01T00:00:00Z").remainingDays());
+    }
 }

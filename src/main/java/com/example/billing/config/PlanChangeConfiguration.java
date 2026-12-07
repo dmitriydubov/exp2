@@ -44,7 +44,7 @@ public class PlanChangeConfiguration {
 
     @Bean
     public PlanChangeEvaluator planChangeEvaluator(PlanService plans, InvoiceRepository invoices, UsageService usage) {
-        return new PlanChangeEvaluator(plans, new PlanChangeEligibility(invoices, usage), clock);
+        return new PlanChangeEvaluator(plans, new PlanChangeEligibility(invoices, usage, planChangeRepository()), clock);
     }
 
     @Bean

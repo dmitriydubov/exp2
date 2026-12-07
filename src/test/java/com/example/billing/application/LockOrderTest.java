@@ -48,7 +48,7 @@ class LockOrderTest {
             base.planService, usageService, issuer, audit, base.ids, base.clock);
     private final CreditService creditService = new CreditService(accountService, entries, ledger);
     private final PlanChangeService planChangeService = new PlanChangeService(subscriptions, accountService, changes,
-            new PlanChangeEvaluator(base.planService, new PlanChangeEligibility(invoices, usageService), base.clock),
+            new PlanChangeEvaluator(base.planService, new PlanChangeEligibility(invoices, usageService, changes), base.clock),
             new PlanChangeRecorder(subscriptions, new PlanChangeSettlement(issuer, ledger, base.ids), changes, audit,
                     base.ids, base.clock));
 

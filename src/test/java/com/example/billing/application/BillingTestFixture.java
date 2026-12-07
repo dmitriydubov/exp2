@@ -254,7 +254,7 @@ public final class BillingTestFixture {
             invoices, subscriptions, accountService, planService, usageService, issuer, auditService, ids, clock);
     public final CreditService creditService = new CreditService(accountService, credit.entries, ledger);
     public final PlanChangeService planChangeService = new PlanChangeService(subscriptions, accountService,
-            credit.changes, new PlanChangeEvaluator(planService, new PlanChangeEligibility(invoices, usageService), clock),
+            credit.changes, new PlanChangeEvaluator(planService, new PlanChangeEligibility(invoices, usageService, credit.changes), clock),
             new PlanChangeRecorder(subscriptions, new PlanChangeSettlement(issuer, ledger, ids), credit.changes,
                     auditService, ids, clock));
 

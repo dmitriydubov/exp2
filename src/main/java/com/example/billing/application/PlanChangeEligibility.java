@@ -4,27 +4,33 @@ import com.example.billing.domain.Account;
 import com.example.billing.domain.AccountStatus;
 import com.example.billing.domain.Invoice;
 import com.example.billing.domain.Plan;
+import com.example.billing.domain.PlanChange;
 import com.example.billing.domain.ProrationRequest;
 import com.example.billing.domain.Subscription;
 import com.example.billing.domain.SubscriptionStatus;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 /**
  * Refuses a plan change that breaks a business rule, checking the rules in a fixed order and failing on the first.
  *
  * <p>Order: subscription ACTIVE, organization not SUSPENDED, target plan active unless it is the current plan, same
- * billing cycle, plan or seats actually change, effective date inside the current period, no OPEN invoice of the
- * subscription, usage of the period not above the new quota.
+ * billing cycle, plan or seats actually change, effective date inside the change window, no OPEN invoice of the
+ * subscription, usage of the period not above the new quota. The change window is
+ * [max(periodStart, effective date of the last applied change), periodEnd): days before the last change were already
+ * repriced by it, and prorating them again at the current plan would refund days paid at the earlier plan.
  */
 public class PlanChangeEligibility {
 
     private final InvoiceRepository invoices;
     private final UsageService usage;
+    private final PlanChangeRepository changes;
 
-    public PlanChangeEligibility(InvoiceRepository invoices, UsageService usage) {
+    public PlanChangeEligibility(InvoiceRepository invoices, UsageService usage, PlanChangeRepository changes) {
         this.invoices = invoices;
         this.usage = usage;
+        this.changes = changes;
     }
 
     public void verify(ProrationRequest request, Account account) {
@@ -33,7 +39,7 @@ public class PlanChangeEligibility {
         requireAvailablePlan(request);
         requireSameCycle(request);
         requireEffectiveChange(request);
-        requireWithinPeriod(request);
+        requireWithinWindow(request);
         requireNoOpenInvoice(request.subscription());
         requireQuotaFits(request);
     }
@@ -71,12 +77,21 @@ public class PlanChangeEligibility {
         }
     }
 
-    private static void requireWithinPeriod(ProrationRequest request) {
+    private void requireWithinWindow(ProrationRequest request) {
         LocalDate date = request.effectiveDate();
         Subscription subscription = request.subscription();
-        if (date.isBefore(subscription.periodStart()) || !date.isBefore(subscription.periodEnd())) {
+        if (date.isBefore(windowStart(subscription)) || !date.isBefore(subscription.periodEnd())) {
             throw BillingException.unprocessable("CHANGE_OUTSIDE_PERIOD", date.toString());
         }
+    }
+
+    private LocalDate windowStart(Subscription subscription) {
+        List<PlanChange> history = changes.findByOwner(subscription.id());
+        if (history.isEmpty()) {
+            return subscription.periodStart();
+        }
+        LocalDate lastChange = history.get(history.size() - 1).quote().effectiveDate();
+        return lastChange.isAfter(subscription.periodStart()) ? lastChange : subscription.periodStart();
     }
 
     private void requireNoOpenInvoice(Subscription subscription) {
