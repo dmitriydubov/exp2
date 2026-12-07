@@ -27,6 +27,7 @@ public final class BillingTestFixture {
     private final AtomicInteger seq = new AtomicInteger(1);
     private boolean forceSubscriptionUpdateConflict;
     private boolean forceInvoiceStatusConflict;
+    private boolean invoiceGoneBeforeLock;
     private boolean forceUsageRaceOnInsert;
     private UsageRecord racedUsageToReturn;
 
@@ -185,7 +186,7 @@ public final class BillingTestFixture {
 
         @Override
         public Optional<Invoice> lockById(String id) {
-            return findById(id);
+            return invoiceGoneBeforeLock ? Optional.empty() : findById(id);
         }
 
         @Override
@@ -263,6 +264,11 @@ public final class BillingTestFixture {
 
     public void setForceInvoiceStatusConflict(boolean value) {
         this.forceInvoiceStatusConflict = value;
+    }
+
+    /** Invoices stay readable, but locking one finds no row, as if it disappeared between the read and the lock. */
+    public void setInvoiceGoneBeforeLock(boolean value) {
+        this.invoiceGoneBeforeLock = value;
     }
 
     public void setForceSubscriptionUpdateConflict(boolean value) {

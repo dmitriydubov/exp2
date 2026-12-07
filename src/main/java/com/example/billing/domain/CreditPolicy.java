@@ -10,7 +10,7 @@ public final class CreditPolicy {
 
     /** Credit spent on an amount: the whole amount when the balance covers it, otherwise the whole balance. */
     public static Money applicable(Money balance, Money amount) {
-        return balance.compareTo(amount) < 0 ? balance : amount;
+        return Money.ofDecimal(balance.asBigDecimal().min(amount.asBigDecimal()));
     }
 
     /** The amount itself when it is positive, otherwise zero. */

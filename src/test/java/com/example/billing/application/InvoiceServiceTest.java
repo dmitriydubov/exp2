@@ -94,4 +94,24 @@ class InvoiceServiceTest {
         BillingException pausedClose = assertThrows(BillingException.class, () -> fx.invoiceService.closePeriod(sub.id()));
         assertEquals("SUBSCRIPTION_NOT_ACTIVE", pausedClose.code());
     }
+
+    @Test
+    void invoiceThatCannotBeLockedIsNotFoundAndStaysOpen() {
+        BillingTestFixture fx = new BillingTestFixture();
+        fx.planService.create(new CreatePlanCommand("PRO", "Pro", "GROWTH", "MONTHLY", "40.00", 100L, "0.20"));
+        Account account = fx.accountService.create(new CreateAccountCommand("org-lock", "Lock Org"));
+        Invoice first = fx.subscriptionService.create(
+                new CreateSubscriptionCommand(account.id(), "PRO", 1, "2027-03-01")).initialInvoice();
+        fx.setInvoiceGoneBeforeLock(true);
+
+        BillingException pay = assertThrows(BillingException.class, () -> fx.invoiceService.pay(first.id()));
+        assertEquals(BillingException.Kind.NOT_FOUND, pay.kind());
+        assertEquals(first.id(), pay.detail());
+        BillingException voiding = assertThrows(BillingException.class, () -> fx.invoiceService.voidInvoice(first.id()));
+        assertEquals(BillingException.Kind.NOT_FOUND, voiding.kind());
+        assertEquals(first.id(), voiding.detail());
+
+        assertEquals(InvoiceStatus.OPEN, fx.invoiceService.getById(first.id()).status());
+        assertEquals(1, fx.auditService.listByEntity("INVOICE", first.id()).size());
+    }
 }
