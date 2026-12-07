@@ -16,8 +16,9 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * Every operation that changes the credit balance or the subscription locks the organization row before any write,
- * and reads the subscription again after the lock, so a change committed while it waited for the lock is seen.
+ * Credit grants, subscription creation, period closing, invoice voiding and plan changes lock the organization row
+ * before any write and read the subscription again after the lock, so a change committed while they waited for the
+ * lock is seen; paying locks the invoice row. Pause, resume and cancel do not take the organization lock.
  */
 class LockOrderTest {
 

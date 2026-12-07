@@ -149,7 +149,7 @@ class PlanChangeRulesTest {
     }
 
     @Test
-    void changesOfAnEarlierPeriodDoNotNarrowTheCurrentWindow() {
+    void windowOfANewPeriodStartsAtItsPeriodStartAfterAChangeOfThePreviousPeriod() {
         bed.paid();
         bed.grant("1000.00");
         bed.apply("chg-1", "PRO_M", 4, "2027-03-25T10:00:00Z");
@@ -160,5 +160,6 @@ class PlanChangeRulesTest {
                 .forEach(invoice -> bed.fx.invoiceService.pay(invoice.id()));
 
         assertEquals(30L, bed.quote("BASIC_M", 2, "2027-04-01T00:00:00Z").remainingDays());
+        assertRefused("CHANGE_OUTSIDE_PERIOD", "2027-03-31", () -> bed.quote("BASIC_M", 2, "2027-03-31T10:00:00Z"));
     }
 }

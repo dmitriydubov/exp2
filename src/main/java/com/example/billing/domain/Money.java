@@ -7,13 +7,15 @@ import java.util.Objects;
 /**
  * Monetary amount with fixed two-decimal precision and HALF_EVEN rounding.
  *
- * <p>Parsing refuses with ArithmeticException an amount wider than the 12 integer digits the store keeps
- * (NUMERIC(14, 2)) before scaling it, so a short exponent such as {@code 1E+20000000} costs no CPU or memory.
+ * <p>Parsing refuses with ArithmeticException text longer than 64 characters before reading it and an amount wider
+ * than the 12 integer digits the store keeps (NUMERIC(14, 2)) before scaling it: reading and scaling cost time that
+ * grows faster than the length of the text or the exponent, such as {@code 1E+20000000}.
  */
 public final class Money implements Comparable<Money> {
 
     private static final int SCALE = 2;
     private static final int MAX_INTEGER_DIGITS = 12;
+    private static final int MAX_TEXT_LENGTH = 64;
     public static final Money ZERO = new Money(BigDecimal.ZERO.setScale(SCALE, RoundingMode.HALF_EVEN));
 
     private final BigDecimal amount;
@@ -23,7 +25,7 @@ public final class Money implements Comparable<Money> {
     }
 
     public static Money parse(String raw) {
-        BigDecimal parsed = new BigDecimal(requireNonBlank(raw));
+        BigDecimal parsed = new BigDecimal(requireBoundedText(raw));
         if (parsed.stripTrailingZeros().scale() > SCALE) {
             throw new IllegalArgumentException("scale exceeds two decimals");
         }
@@ -33,11 +35,15 @@ public final class Money implements Comparable<Money> {
         return ofDecimal(parsed);
     }
 
-    private static String requireNonBlank(String raw) {
+    private static String requireBoundedText(String raw) {
         if (raw == null) {
             throw new IllegalArgumentException("amount is null");
         }
-        return raw.trim();
+        String trimmed = raw.trim();
+        if (trimmed.length() > MAX_TEXT_LENGTH) {
+            throw new ArithmeticException("amount text exceeds " + MAX_TEXT_LENGTH + " characters");
+        }
+        return trimmed;
     }
 
     public static Money ofDecimal(BigDecimal value) {

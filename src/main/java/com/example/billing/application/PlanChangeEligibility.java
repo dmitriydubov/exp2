@@ -18,8 +18,8 @@ import java.util.Optional;
  * <p>Order: subscription ACTIVE, organization not SUSPENDED, target plan active unless it is the current plan, same
  * billing cycle, plan or seats actually change, effective date inside the change window, no OPEN invoice of the
  * subscription, usage of the period not above the new quota. The change window is
- * [max(periodStart, effective date of the last applied change), periodEnd): days before the last change were already
- * repriced by it, and prorating them again at the current plan would refund days paid at the earlier plan.
+ * [max(periodStart, effective date of the last applied change), periodEnd): days before the last change were paid at
+ * the earlier plan, and prorating from an earlier date would reprice them at the current plan they were never paid at.
  */
 public class PlanChangeEligibility {
 
