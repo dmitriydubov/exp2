@@ -17,8 +17,12 @@ public final class SubscriptionPolicy {
     }
 
     public static boolean isWithinPeriod(Instant timestamp, LocalDate periodStart, LocalDate periodEnd) {
-        LocalDate day = timestamp.atOffset(ZoneOffset.UTC).toLocalDate();
+        LocalDate day = utcDate(timestamp);
         return !day.isBefore(periodStart) && day.isBefore(periodEnd);
+    }
+
+    public static LocalDate utcDate(Instant timestamp) {
+        return timestamp.atOffset(ZoneOffset.UTC).toLocalDate();
     }
 
     public static QuotaSnapshot evaluateQuota(Subscription subscription, Plan plan, long usedUnits) {
@@ -45,6 +49,21 @@ public final class SubscriptionPolicy {
                 current.planCode(),
                 current.seats(),
                 nextStatus,
+                current.periodStart(),
+                current.periodEnd(),
+                current.createdAt(),
+                current.version() + 1L
+        );
+    }
+
+    /** Moves the subscription to another plan or seat count; the billing period stays as it is. */
+    public static Subscription changePlan(Subscription current, String planCode, int seats) {
+        return new Subscription(
+                current.id(),
+                current.accountId(),
+                planCode,
+                seats,
+                current.status(),
                 current.periodStart(),
                 current.periodEnd(),
                 current.createdAt(),

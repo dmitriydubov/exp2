@@ -1,5 +1,7 @@
 package com.example.billing.adapter.persistence;
 
+import com.example.billing.domain.Money;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -15,7 +17,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Shared parameter-binding, row insertion, duplicate-key handling, and UTC timestamp helpers for JDBC repositories.
+ * Shared parameter binding, row insertion, duplicate-key handling, and column conversion helpers for JDBC repositories:
+ * UTC timestamps, NUMERIC(14, 2) amounts and nullable text columns.
  */
 final class JdbcRepositorySupport {
 
@@ -69,5 +72,21 @@ final class JdbcRepositorySupport {
     static Instant readInstant(ResultSet rs, String column) throws SQLException {
         OffsetDateTime raw = rs.getObject(column, OffsetDateTime.class);
         return raw == null ? null : raw.toInstant();
+    }
+
+    static BigDecimal decimal(Money amount) {
+        return amount.asBigDecimal();
+    }
+
+    static String nullable(Optional<String> value) {
+        return value.orElse(null);
+    }
+
+    static Money readMoney(ResultSet rs, String column) throws SQLException {
+        return Money.ofDecimal(rs.getBigDecimal(column));
+    }
+
+    static Optional<String> readOptional(ResultSet rs, String column) throws SQLException {
+        return Optional.ofNullable(rs.getString(column));
     }
 }

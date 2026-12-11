@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class MoneyTest {
@@ -26,6 +28,25 @@ class MoneyTest {
         assertThrows(IllegalArgumentException.class, () -> Money.parse("abc"));
         assertThrows(IllegalArgumentException.class, () -> Money.parse("10.125"));
         assertThrows(NullPointerException.class, () -> Money.ofDecimal(null));
+    }
+
+    @Test
+    void refusesAmountsWiderThanTheStoredTwelveIntegerDigitsBeforeScaling() {
+        assertEquals("999999999999.99", Money.parse("999999999999.99").toString());
+        assertEquals("100000000000.00", Money.parse("1E+11").toString());
+        assertThrows(ArithmeticException.class, () -> Money.parse("1000000000000"));
+        assertThrows(ArithmeticException.class, () -> Money.parse("1E+12"));
+        assertThrows(ArithmeticException.class, () -> Money.parse("1E+20000000"));
+        assertThrows(IllegalArgumentException.class, () -> Money.parse("1E-20000000"));
+    }
+
+    @Test
+    void refusesTextLongerThanSixtyFourCharactersBeforeParsingIt() {
+        assertEquals("1.00", Money.parse("0".repeat(60) + "1.00").toString());
+        assertThrows(ArithmeticException.class, () -> Money.parse("0".repeat(61) + "1.00"));
+        assertEquals("1.00", Money.parse("  " + "0".repeat(60) + "1.00  ").toString());
+        assertTimeoutPreemptively(Duration.ofSeconds(1),
+                () -> assertThrows(ArithmeticException.class, () -> Money.parse("1" + "0".repeat(200_000))));
     }
 
     @Test

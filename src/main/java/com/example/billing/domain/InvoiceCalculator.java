@@ -1,11 +1,15 @@
 package com.example.billing.domain;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Computes recurring base-fee invoices and period-end overage invoices.
+ * Builds recurring base-fee, period-end overage and plan-change proration invoices and settles them with credit.
+ *
+ * <p>A new invoice starts open with no credit applied; {@link #applyCredit} spends the organization's credit balance
+ * on it up to its subtotal and issues it paid at its issue time when nothing remains due.
  */
 public final class InvoiceCalculator {
 
@@ -22,7 +26,7 @@ public final class InvoiceCalculator {
                 plan.basePrice(),
                 amount
         );
-        return openInvoice(draft, InvoiceKind.RECURRING, List.of(line));
+        return openInvoice(draft, InvoiceKind.RECURRING, subscription.periodStart(), List.of(line));
     }
 
     public static Optional<Invoice> overageInvoice(InvoiceDraft draft, Plan plan, long usedUnits) {
@@ -37,18 +41,46 @@ public final class InvoiceCalculator {
                 plan.overageUnitPrice(),
                 quota.estimatedOverage()
         );
-        return Optional.of(openInvoice(draft, InvoiceKind.OVERAGE, List.of(line)));
+        return Optional.of(openInvoice(draft, InvoiceKind.OVERAGE, draft.subscription().periodStart(), List.of(line)));
+    }
+
+    /** PRORATION invoice for the rest of the period: the unused time of the old plan as a credit line, then the charge. */
+    public static Invoice prorationInvoice(InvoiceDraft draft, ProrationRequest request, PlanChangeQuote quote) {
+        InvoiceLine unused = new InvoiceLine(
+                InvoiceLineType.PRORATION_CREDIT,
+                "Unused time on plan " + quote.fromPlanCode(),
+                quote.remainingDays(),
+                request.currentPlan().basePrice(),
+                Money.ZERO.subtract(quote.unusedCredit())
+        );
+        InvoiceLine charge = new InvoiceLine(
+                InvoiceLineType.PRORATION_CHARGE,
+                "Remaining time on plan " + quote.toPlanCode(),
+                quote.remainingDays(),
+                request.targetPlan().basePrice(),
+                quote.proratedCharge()
+        );
+        return openInvoice(draft, InvoiceKind.PRORATION, quote.effectiveDate(), List.of(unused, charge));
+    }
+
+    /** Spends credit up to the subtotal; an invoice with nothing left due is paid at its issue time. */
+    public static Invoice applyCredit(Invoice invoice, Money creditBalance) {
+        Money credit = CreditPolicy.applicable(creditBalance, invoice.subtotal());
+        if (invoice.subtotal().subtract(credit).isPositive()) {
+            return settled(invoice, credit, InvoiceStatus.OPEN, null);
+        }
+        return settled(invoice, credit, InvoiceStatus.PAID, invoice.issuedAt());
     }
 
     public static Invoice markPaid(Invoice invoice, Instant paidAt) {
-        return withStatus(invoice, InvoiceStatus.PAID, paidAt);
+        return settled(invoice, invoice.creditApplied(), InvoiceStatus.PAID, paidAt);
     }
 
     public static Invoice markVoid(Invoice invoice) {
-        return withStatus(invoice, InvoiceStatus.VOID, null);
+        return settled(invoice, invoice.creditApplied(), InvoiceStatus.VOID, null);
     }
 
-    private static Invoice openInvoice(InvoiceDraft draft, InvoiceKind kind, List<InvoiceLine> lines) {
+    private static Invoice openInvoice(InvoiceDraft draft, InvoiceKind kind, LocalDate periodStart, List<InvoiceLine> lines) {
         Subscription sub = draft.subscription();
         Money subtotal = sumAmounts(lines);
         return new Invoice(
@@ -56,10 +88,11 @@ public final class InvoiceCalculator {
                 sub.id(),
                 sub.accountId(),
                 kind,
-                sub.periodStart(),
+                periodStart,
                 sub.periodEnd(),
                 List.copyOf(lines),
                 subtotal,
+                Money.ZERO,
                 subtotal,
                 InvoiceStatus.OPEN,
                 draft.issuedAt(),
@@ -67,7 +100,8 @@ public final class InvoiceCalculator {
         );
     }
 
-    private static Invoice withStatus(Invoice invoice, InvoiceStatus status, Instant paidAt) {
+    /** Copy of the invoice with the given credit, total = subtotal - credit, status and payment time. */
+    private static Invoice settled(Invoice invoice, Money creditApplied, InvoiceStatus status, Instant paidAt) {
         return new Invoice(
                 invoice.id(),
                 invoice.subscriptionId(),
@@ -77,7 +111,8 @@ public final class InvoiceCalculator {
                 invoice.periodEnd(),
                 invoice.lines(),
                 invoice.subtotal(),
-                invoice.total(),
+                creditApplied,
+                invoice.subtotal().subtract(creditApplied),
                 status,
                 invoice.issuedAt(),
                 paidAt

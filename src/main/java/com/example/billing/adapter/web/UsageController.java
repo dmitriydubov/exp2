@@ -7,7 +7,6 @@ import com.example.billing.application.RecordUsageCommand;
 import com.example.billing.application.UsageService;
 import com.example.billing.application.UsageWriteResult;
 import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,8 +41,7 @@ public class UsageController {
                 req.recordedAt()
         );
         UsageWriteResult result = usage.record(cmd);
-        HttpStatus status = result.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
-        return ResponseEntity.status(status).body(ViewMapper.toUsageView(result.record(), result.replayed()));
+        return IdempotentResponses.of(result, ViewMapper.toUsageView(result.record(), result.replayed()));
     }
 
     @GetMapping("/usage")

@@ -18,12 +18,15 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Relational persistence adapter for invoices and ordered invoice line items.
+ *
+ * <p>{@link #lockById} reads with SELECT ... FOR UPDATE; a status change touches only an OPEN invoice and reports
+ * whether it did.
  */
 public class JdbcInvoiceRepository implements InvoiceRepository {
 
     private static final String SELECT_COLS =
             "SELECT id, subscription_id, account_id, kind, period_start, period_end, "
-            + "subtotal, total, status, issued_at, paid_at FROM invoices";
+            + "subtotal, credit_applied, total, status, issued_at, paid_at FROM invoices";
 
     private final JdbcClient jdbc;
 
@@ -33,7 +36,19 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
 
     @Override
     public Optional<Invoice> findById(String id) {
-        return JdbcRepositorySupport.queryOptional(jdbc, SELECT_COLS + " WHERE id = :id", Map.of("id", id), this::mapInvoice);
+        return selectById(id, "");
+    }
+
+    @Override
+    public Optional<Invoice> lockById(String id) {
+        return selectById(id, " FOR UPDATE");
+    }
+
+    @Override
+    public Optional<Invoice> findFirstOpenBySubscription(String subscriptionId) {
+        String sql = SELECT_COLS + " WHERE subscription_id = :subId AND status = 'OPEN' "
+                + "ORDER BY issued_at ASC, id ASC LIMIT 1";
+        return JdbcRepositorySupport.queryOptional(jdbc, sql, Map.of("subId", subscriptionId), this::mapInvoice);
     }
 
     @Override
@@ -51,7 +66,7 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
     @Override
     public void insert(Invoice invoice) {
         String cols = "id, subscription_id, account_id, kind, period_start, period_end, "
-                + "subtotal, total, status, issued_at, paid_at";
+                + "subtotal, credit_applied, total, status, issued_at, paid_at";
         JdbcRepositorySupport.insertRow(
                 jdbc,
                 "invoices",
@@ -62,8 +77,9 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
                 invoice.kind().name(),
                 invoice.periodStart(),
                 invoice.periodEnd(),
-                invoice.subtotal().asBigDecimal(),
-                invoice.total().asBigDecimal(),
+                JdbcRepositorySupport.decimal(invoice.subtotal()),
+                JdbcRepositorySupport.decimal(invoice.creditApplied()),
+                JdbcRepositorySupport.decimal(invoice.total()),
                 invoice.status().name(),
                 JdbcRepositorySupport.toUtc(invoice.issuedAt()),
                 JdbcRepositorySupport.toUtc(invoice.paidAt())
@@ -72,9 +88,15 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
     }
 
     @Override
-    public void updateStatus(String id, InvoiceStatus status, Instant paidAt) {
-        JdbcRepositorySupport.execute(jdbc, "UPDATE invoices SET status = :status, paid_at = :paidAt WHERE id = :id",
-                JdbcRepositorySupport.params("status", status.name(), "paidAt", JdbcRepositorySupport.toUtc(paidAt), "id", id));
+    public boolean updateOpenStatus(String id, InvoiceStatus status, Instant paidAt) {
+        String sql = "UPDATE invoices SET status = :status, paid_at = :paidAt WHERE id = :id AND status = 'OPEN'";
+        return JdbcRepositorySupport.execute(jdbc, sql, JdbcRepositorySupport.params(
+                "status", status.name(), "paidAt", JdbcRepositorySupport.toUtc(paidAt), "id", id)) == 1;
+    }
+
+    private Optional<Invoice> selectById(String id, String lockClause) {
+        return JdbcRepositorySupport.queryOptional(jdbc, SELECT_COLS + " WHERE id = :id" + lockClause, Map.of("id", id),
+                this::mapInvoice);
     }
 
     private void insertLines(String invoiceId, List<InvoiceLine> lines) {
@@ -106,8 +128,9 @@ public class JdbcInvoiceRepository implements InvoiceRepository {
                 rs.getObject("period_start", LocalDate.class),
                 rs.getObject("period_end", LocalDate.class),
                 loadLines(id),
-                Money.ofDecimal(rs.getBigDecimal("subtotal")),
-                Money.ofDecimal(rs.getBigDecimal("total")),
+                JdbcRepositorySupport.readMoney(rs, "subtotal"),
+                JdbcRepositorySupport.readMoney(rs, "credit_applied"),
+                JdbcRepositorySupport.readMoney(rs, "total"),
                 InvoiceStatus.valueOf(rs.getString("status")),
                 JdbcRepositorySupport.readInstant(rs, "issued_at"),
                 JdbcRepositorySupport.readInstant(rs, "paid_at")

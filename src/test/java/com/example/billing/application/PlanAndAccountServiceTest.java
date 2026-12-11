@@ -80,4 +80,18 @@ class PlanAndAccountServiceTest {
         assertEquals("ACCOUNT_SUSPENDED", events.get(1).eventType());
         assertEquals("ACCOUNT_ACTIVATED", events.get(2).eventType());
     }
+
+    @Test
+    void suspendingOrActivatingAnUnknownOrganizationIsNotFoundForTheTrimmedId() {
+        BillingTestFixture fx = new BillingTestFixture();
+
+        BillingException suspend = assertThrows(BillingException.class, () -> fx.accountService.suspend(" org-404 "));
+        assertEquals(BillingException.Kind.NOT_FOUND, suspend.kind());
+        assertEquals("org-404", suspend.detail());
+
+        BillingException activate = assertThrows(BillingException.class, () -> fx.accountService.activate("org-404"));
+        assertEquals(BillingException.Kind.NOT_FOUND, activate.kind());
+        assertEquals("org-404", activate.detail());
+        assertTrue(fx.auditService.listByEntity("ACCOUNT", "org-404").isEmpty());
+    }
 }

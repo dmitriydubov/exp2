@@ -5,13 +5,12 @@ import com.example.billing.domain.AccountStatus;
 import com.example.billing.domain.AuditEvent;
 import com.example.billing.domain.Invoice;
 import com.example.billing.domain.InvoiceStatus;
+import com.example.billing.domain.Money;
 import com.example.billing.domain.Plan;
 import com.example.billing.domain.Subscription;
 import com.example.billing.domain.SubscriptionStatus;
 import com.example.billing.domain.UsageRecord;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -25,9 +24,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class BillingTestFixture {
 
-    private Instant now = Instant.parse("2027-03-10T12:00:00Z");
     private final AtomicInteger seq = new AtomicInteger(1);
     private boolean forceSubscriptionUpdateConflict;
+    private boolean forceInvoiceStatusConflict;
+    private boolean invoiceGoneBeforeLock;
     private boolean forceUsageRaceOnInsert;
     private UsageRecord racedUsageToReturn;
 
@@ -38,22 +38,8 @@ public final class BillingTestFixture {
     private final Map<String, Invoice> invoiceMap = new LinkedHashMap<>();
     private final List<AuditEvent> eventList = new ArrayList<>();
 
-    public final Clock clock = new Clock() {
-        @Override
-        public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-    };
+    public final MutableTestClock clock = new MutableTestClock(Instant.parse("2027-03-10T12:00:00Z"));
+    public final CreditTestPorts credit = new CreditTestPorts();
 
     public final IdGenerator ids = () -> "id-" + seq.getAndIncrement();
 
@@ -93,6 +79,11 @@ public final class BillingTestFixture {
         }
 
         @Override
+        public Optional<Account> lockById(String id) {
+            return findById(id);
+        }
+
+        @Override
         public boolean insertIfAbsent(Account account) {
             boolean refTaken = accountMap.values().stream()
                     .anyMatch(a -> a.externalRef().equals(account.externalRef()));
@@ -107,8 +98,16 @@ public final class BillingTestFixture {
         public void updateStatus(String id, AccountStatus status) {
             Account cur = accountMap.get(id);
             if (cur != null) {
-                accountMap.put(id, new Account(cur.id(), cur.externalRef(), cur.name(), status, cur.createdAt()));
+                accountMap.put(id, new Account(cur.id(), cur.externalRef(), cur.name(), status, cur.creditBalance(),
+                        cur.createdAt()));
             }
+        }
+
+        @Override
+        public void updateCreditBalance(String id, Money creditBalance) {
+            Account cur = accountMap.get(id);
+            accountMap.put(id, new Account(cur.id(), cur.externalRef(), cur.name(), cur.status(), creditBalance,
+                    cur.createdAt()));
         }
     };
 
@@ -186,6 +185,18 @@ public final class BillingTestFixture {
         }
 
         @Override
+        public Optional<Invoice> lockById(String id) {
+            return invoiceGoneBeforeLock ? Optional.empty() : findById(id);
+        }
+
+        @Override
+        public Optional<Invoice> findFirstOpenBySubscription(String subscriptionId) {
+            return invoiceMap.values().stream()
+                    .filter(i -> i.subscriptionId().equals(subscriptionId) && i.status() == InvoiceStatus.OPEN)
+                    .min(Comparator.comparing(Invoice::issuedAt).thenComparing(Invoice::id));
+        }
+
+        @Override
         public List<Invoice> findByAccount(String accountId) {
             return invoiceMap.values().stream()
                     .filter(i -> i.accountId().equals(accountId))
@@ -205,13 +216,15 @@ public final class BillingTestFixture {
         }
 
         @Override
-        public void updateStatus(String id, InvoiceStatus status, Instant paidAt) {
+        public boolean updateOpenStatus(String id, InvoiceStatus status, Instant paidAt) {
             Invoice cur = invoiceMap.get(id);
-            if (cur != null) {
-                invoiceMap.put(id, new Invoice(cur.id(), cur.subscriptionId(), cur.accountId(), cur.kind(),
-                        cur.periodStart(), cur.periodEnd(), cur.lines(), cur.subtotal(), cur.total(),
-                        status, cur.issuedAt(), paidAt));
+            if (forceInvoiceStatusConflict || cur.status() != InvoiceStatus.OPEN) {
+                return false;
             }
+            invoiceMap.put(id, new Invoice(cur.id(), cur.subscriptionId(), cur.accountId(), cur.kind(),
+                    cur.periodStart(), cur.periodEnd(), cur.lines(), cur.subtotal(), cur.creditApplied(), cur.total(),
+                    status, cur.issuedAt(), paidAt));
+            return true;
         }
     };
 
@@ -232,14 +245,30 @@ public final class BillingTestFixture {
     public final AuditService auditService = new AuditService(auditEvents, ids, clock);
     public final PlanService planService = new PlanService(plans);
     public final AccountService accountService = new AccountService(accounts, auditService, ids, clock);
+    public final CreditLedger ledger = new CreditLedger(accounts, credit.entries, auditService, ids, clock);
+    public final InvoiceIssuer issuer = new InvoiceIssuer(invoices, ledger, auditService);
     public final SubscriptionService subscriptionService = new SubscriptionService(
-            subscriptions, accountService, planService, invoices, auditService, ids, clock);
+            subscriptions, accountService, planService, issuer, auditService, ids, clock);
     public final UsageService usageService = new UsageService(usage, subscriptionService, planService, ids, clock);
     public final InvoiceService invoiceService = new InvoiceService(
-            invoices, subscriptions, accountService, planService, usageService, auditService, ids, clock);
+            invoices, subscriptions, accountService, planService, usageService, issuer, auditService, ids, clock);
+    public final CreditService creditService = new CreditService(accountService, credit.entries, ledger);
+    public final PlanChangeService planChangeService = new PlanChangeService(subscriptions, accountService,
+            credit.changes, new PlanChangeEvaluator(planService, new PlanChangeEligibility(invoices, usageService, credit.changes), clock),
+            new PlanChangeRecorder(subscriptions, new PlanChangeSettlement(issuer, ledger, ids), credit.changes,
+                    auditService, ids, clock));
 
     public void setNow(Instant nextNow) {
-        this.now = nextNow;
+        clock.set(nextNow);
+    }
+
+    public void setForceInvoiceStatusConflict(boolean value) {
+        this.forceInvoiceStatusConflict = value;
+    }
+
+    /** Invoices stay readable, but locking one finds no row, as if it disappeared between the read and the lock. */
+    public void setInvoiceGoneBeforeLock(boolean value) {
+        this.invoiceGoneBeforeLock = value;
     }
 
     public void setForceSubscriptionUpdateConflict(boolean value) {
